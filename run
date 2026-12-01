@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+if [[ -f src/day$1/index.ts ]]; then
+    bun run src/day$1/index.ts
+else
+    echo "ERROR: day $1 implementation not found"
+    exit 1
+fi
