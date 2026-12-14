@@ -1,0 +1,57 @@
+    name: Mirror to Cloudflare Artifacts
+
+    on:
+      push:
+        branches: ['**']
+        tags: ['**']
+      workflow_dispatch:
+
+    concurrency:
+      group: mirror-cloudflare-artifacts
+      cancel-in-progress: false
+
+    jobs:
+      mirror:
+        runs-on: ubuntu-latest
+        env:
+          ARTIFACTS_NAMESPACE: default
+          ARTIFACTS_REPO: aoc2026
+        steps:
+          - name: Checkout repository
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+
+          - name: Fetch all branches and tags
+            run: |
+              git fetch --prune --tags origin '+refs/heads/*:refs/remotes/origin/*'
+              git remote set-head origin -d 2>/dev/null || true
+
+          - name: Push mirror to Cloudflare Artifacts
+            env:
+              CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+              CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+            run: |
+              set -euo pipefail
+
+              BASE_URL="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/artifacts/namespaces/${ART
+              IFACTS_NAMESPACE}"
+
+              REMOTE_URL=$(curl -fsSL \
+                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                "${BASE_URL}/repos/${ARTIFACTS_REPO}" \
+                | jq -er '.result.remote')
+
+              TOKEN=$(curl -fsSL -X POST \
+                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d "{\"repo\":\"${ARTIFACTS_REPO}\",\"scope\":\"write\",\"ttl\":300}" \
+                "${BASE_URL}/tokens" \
+                | jq -er '.result.plaintext')
+
+              echo "::add-mask::${TOKEN}"
+
+              git -c http.extraHeader="Authorization: Bearer ${TOKEN}" \
+                push --force --prune "${REMOTE_URL}" \
+                '+refs/remotes/origin/*:refs/heads/*' \
+                '+refs/tags/*:refs/tags/*'
